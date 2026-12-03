@@ -4,7 +4,7 @@ import store.{init_db}
 import commands.{cmd_ls, cmd_ready, cmd_blocked, cmd_project_ls, cmd_show, cmd_project_show, cmd_edit}
 import std.testing.{capture_print}
 import std.json
-import std.json.{JsonValue, JsonValueOps, JsonError}
+import std.json.{JsonValue, JsonValueOps}
 
 fn parse_output(output: List[Str], fallback: Str) -> JsonValue {
     json.parse(output.get(0) ?? fallback).unwrap()

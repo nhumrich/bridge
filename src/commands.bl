@@ -3,7 +3,7 @@ import std.db_row
 import taskid.{generate_id, is_valid_id, display_id, strip_id_prefix}
 import display.{short_id, shown_id, format_priority, format_task_line, format_task_detail, format_activity_line, format_note_line, format_project_line}
 import std.json
-import std.json.{JsonValue, JsonValueOps, JsonError}
+import std.json.{JsonValue, JsonValueOps}
 import std.path.{path_join}
 
 fn path_exists(p: Str) -> Bool ! FS.Read {
@@ -387,7 +387,7 @@ pub fn is_project_id_taken(id: Str) -> Bool ! DB.Read {
 
 // The id space is ~2^30, so collisions are rare but not impossible at scale —
 // retry a handful of times before giving up rather than trusting one draw.
-pub fn generate_unique_task_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, Time.Read, Env.Read, DB.Read, Time.Read, Env.Read {
+pub fn generate_unique_task_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, Time.Read, Env.Read, DB.Read {
     let mut i = 0
     while i < 10 {
         let id = generate_id(i)
@@ -401,7 +401,7 @@ pub fn generate_unique_task_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, Ti
     ""
 }
 
-pub fn generate_unique_project_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, Time.Read, Env.Read, DB.Read, Time.Read, Env.Read {
+pub fn generate_unique_project_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, Time.Read, Env.Read, DB.Read {
     let mut i = 0
     while i < 10 {
         let id = generate_id(i)
@@ -1392,7 +1392,7 @@ pub fn diff_tags(old_tags: List[Str], new_tags_str: Str) -> TagDiff {
 // $TMPDIR + a fresh generate_id() suffix per call, so two concurrent `br vi` on the
 // same task never land on the same path. Not a fix for the TOCTOU class (see commit
 // message) — just eliminates the same-task collision.
-pub fn vi_tmp_path(sid: Str) -> Str ! Env.Read, Time.Read, Process.Spawn, Time.Read {
+pub fn vi_tmp_path(sid: Str) -> Str ! Env.Read, Time.Read, Process.Spawn {
     let configured = env.var("TMPDIR") ?? ""
     // An exported-but-empty TMPDIR would otherwise root the temp file at "/", where
     // write fails and cmd_vi dies with a misleading "title cannot be empty".
@@ -1613,6 +1613,10 @@ fn install_bridge_md(home: Str) ! Env.Exit, FS.Read, FS.Write, IO.Print, IO.Epri
 
 fn json_items(v: JsonValue) -> List[JsonValue] {
     let mut out: List[JsonValue] = []
+    // len() also counts object fields, which at() cannot reach.
+    if !v.is_array() {
+        return out
+    }
     let mut i = 0
     while i < v.len() {
         out.push(v.at(i) ?? JsonValue.Null)
@@ -1658,9 +1662,19 @@ fn install_hook(home: Str) ! Env.Exit, FS.Read, FS.Write, IO.Print, IO.Eprint {
     if path_exists(settings_path) {
         let content = read_or_exit(settings_path)
         if !content.trim().is_empty() {
+            // Writing a fresh object over an unreadable file would wipe the user's settings.
             match json.parse(content) {
-                Ok(v) => { root = v }
-                Err(_) => {}
+                Ok(v) => {
+                    if !v.is_object() {
+                        io.eprintln("Cannot install hook: {settings_path} is not a JSON object")
+                        env.exit(1)
+                    }
+                    root = v
+                }
+                Err(e) => {
+                    io.eprintln("Cannot install hook: {settings_path} is not valid JSON: {e.message}")
+                    env.exit(1)
+                }
             }
         }
     }
@@ -1684,7 +1698,7 @@ fn install_hook(home: Str) ! Env.Exit, FS.Read, FS.Write, IO.Print, IO.Eprint {
 
     let new_hooks = json_with_field(hooks_node, "SessionStart", JsonValue.Array(items: entries))
     let new_root = json_with_field(root, "hooks", new_hooks)
-    write_or_exit(settings_path, json.stringify(new_root))
+    write_or_exit(settings_path, json.pretty(new_root))
     io.println("  Hook: SessionStart (BR_SESSION_ID)")
 }
 
@@ -1780,7 +1794,7 @@ fn uninstall_hook(home: Str) ! Env.Exit, FS.Read, FS.Write, IO.Print, IO.Eprint 
 
     if removed {
         let new_hooks = json_with_field(hooks_node, "SessionStart", JsonValue.Array(items: kept))
-        write_or_exit(settings_path, json.stringify(json_with_field(root, "hooks", new_hooks)))
+        write_or_exit(settings_path, json.pretty(json_with_field(root, "hooks", new_hooks)))
         io.println("  Removed: SessionStart hook")
     }
 }
