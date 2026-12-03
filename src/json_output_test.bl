@@ -1,8 +1,39 @@
 import std.db
+import blinklang.sqlite
 import store.{init_db}
 import commands.{cmd_ls, cmd_ready, cmd_blocked, cmd_project_ls, cmd_show, cmd_project_show, cmd_edit}
 import std.testing.{capture_print}
-import std.json.{json_parse, json_type, json_get, json_at, json_len, json_as_str, json_as_int, json_as_bool, json_clear, JSON_ARRAY, JSON_BOOL, JSON_INT}
+import std.json
+import std.json.{JsonValue, JsonValueOps, JsonError}
+
+fn parse_output(output: List[Str], fallback: Str) -> JsonValue {
+    json.parse(output.get(0) ?? fallback).unwrap()
+}
+
+// A missing key or index must fail the test, as the old -1 node did on read.
+fn field(v: JsonValue, key: Str) -> JsonValue {
+    v.get(key).unwrap()
+}
+
+fn item(v: JsonValue, i: Int) -> JsonValue {
+    v.at(i).unwrap()
+}
+
+fn count(v: JsonValue) -> Int {
+    v.len()
+}
+
+fn str_of(v: JsonValue) -> Str {
+    v.as_str().unwrap()
+}
+
+fn int_of(v: JsonValue) -> Int {
+    v.as_int().unwrap()
+}
+
+fn bool_of(v: JsonValue) -> Bool {
+    v.as_bool().unwrap()
+}
 
 fn setup_test_db() ! DB.Read, DB.Write {
     init_db()
@@ -26,38 +57,37 @@ fn seed_task_with_tag_and_project(id: Str) ! DB.Write {
 }
 
 test "cmd_ls json emits native types and previously-dropped fields" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         seed_task_with_tag_and_project("TASK0001")
         let mut output: List[Str] = []
         with capture_print(output) {
             cmd_ls("", [], "", true, false, false)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let obj = json_at(root, 0)
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let obj = item(root, 0)
 
-        let priority_node = json_get(obj, "priority")
-        assert_eq(json_type(priority_node), JSON_INT)
-        assert_eq(json_as_int(priority_node), 1)
+        let priority_node = field(obj, "priority")
+        assert(priority_node.is_int())
+        assert_eq(int_of(priority_node), 1)
 
-        let blocked_node = json_get(obj, "is_blocked")
-        assert_eq(json_type(blocked_node), JSON_BOOL)
-        assert_eq(json_as_bool(blocked_node), 0)
+        let blocked_node = field(obj, "is_blocked")
+        assert(blocked_node.is_bool())
+        assert_eq(bool_of(blocked_node), false)
 
-        let tags_node = json_get(obj, "tags")
-        assert_eq(json_type(tags_node), JSON_ARRAY)
-        assert_eq(json_len(tags_node), 2)
+        let tags_node = field(obj, "tags")
+        assert(tags_node.is_array())
+        assert_eq(count(tags_node), 2)
 
-        let project_node = json_get(obj, "project")
-        assert(project_node != -1)
-        assert_eq(json_as_str(project_node), "launch")
+        let project_node = field(obj, "project")
+        assert(obj.get("project").is_some())
+        assert_eq(str_of(project_node), "launch")
     }
 }
 
 test "cmd_ls json marks is_blocked true when blocked" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKER1', 'Blocker', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKED1', 'Blocked', 'open', 2)").unwrap()
@@ -66,15 +96,14 @@ test "cmd_ls json marks is_blocked true when blocked" {
         with capture_print(output) {
             cmd_ls("", [], "", true, false, false)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
+        let root = parse_output(output, "[]")
         let mut i = 0
         let mut found = false
-        while i < json_len(root) {
-            let obj = json_at(root, i)
-            if json_as_str(json_get(obj, "id")) == "br-BLOCKED1" {
+        while i < count(root) {
+            let obj = item(root, i)
+            if str_of(field(obj, "id")) == "br-BLOCKED1" {
                 found = true
-                assert_eq(json_as_bool(json_get(obj, "is_blocked")), 1)
+                assert_eq(bool_of(field(obj, "is_blocked")), true)
             }
             i = i + 1
         }
@@ -83,25 +112,24 @@ test "cmd_ls json marks is_blocked true when blocked" {
 }
 
 test "cmd_ready json includes project field and int priority" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         seed_task_with_tag_and_project("TASK0001")
         let mut output: List[Str] = []
         with capture_print(output) {
             cmd_ready([], "", true)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let obj = json_at(root, 0)
-        assert_eq(json_type(json_get(obj, "priority")), JSON_INT)
-        assert_eq(json_as_str(json_get(obj, "project")), "launch")
-        assert_eq(json_type(json_get(obj, "tags")), JSON_ARRAY)
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let obj = item(root, 0)
+        assert(field(obj, "priority").is_int())
+        assert_eq(str_of(field(obj, "project")), "launch")
+        assert(field(obj, "tags").is_array())
     }
 }
 
 test "cmd_blocked json emits blockers array and project field" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('BLOCKER1', 'Blocker', 'open', 2, 'PROJ0001')").unwrap()
@@ -111,21 +139,20 @@ test "cmd_blocked json emits blockers array and project field" {
         with capture_print(output) {
             cmd_blocked([], "", true)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let obj = json_at(root, 0)
-        let blockers_node = json_get(obj, "blockers")
-        assert_eq(json_type(blockers_node), JSON_ARRAY)
-        assert_eq(json_len(blockers_node), 1)
-        assert_eq(json_as_str(json_at(blockers_node, 0)), "br-BLOCKER1")
-        assert_eq(json_as_str(json_get(obj, "project")), "launch")
-        assert_eq(json_type(json_get(obj, "priority")), JSON_INT)
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let obj = item(root, 0)
+        let blockers_node = field(obj, "blockers")
+        assert(blockers_node.is_array())
+        assert_eq(count(blockers_node), 1)
+        assert_eq(str_of(item(blockers_node, 0)), "br-BLOCKER1")
+        assert_eq(str_of(field(obj, "project")), "launch")
+        assert(field(obj, "priority").is_int())
     }
 }
 
 test "cmd_project_ls json emits int done and total" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'A', 'done', 2, 'PROJ0001')").unwrap()
@@ -134,19 +161,18 @@ test "cmd_project_ls json emits int done and total" {
         with capture_print(output) {
             cmd_project_ls(true, [])
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let obj = json_at(root, 0)
-        assert_eq(json_type(json_get(obj, "done")), JSON_INT)
-        assert_eq(json_as_int(json_get(obj, "done")), 1)
-        assert_eq(json_type(json_get(obj, "total")), JSON_INT)
-        assert_eq(json_as_int(json_get(obj, "total")), 2)
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let obj = item(root, 0)
+        assert(field(obj, "done").is_int())
+        assert_eq(int_of(field(obj, "done")), 1)
+        assert(field(obj, "total").is_int())
+        assert_eq(int_of(field(obj, "total")), 2)
     }
 }
 
 test "cmd_show json includes tags project is_blocked and activity_log" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         seed_task_with_tag_and_project("TASK0001")
         db.exec("INSERT INTO activity_log (task_id, action, session_id, project_path) VALUES ('TASK0001', 'created', 's1', '/tmp')").unwrap()
@@ -154,23 +180,22 @@ test "cmd_show json includes tags project is_blocked and activity_log" {
         with capture_print(output) {
             cmd_show("TASK0001", true)
         }
-        json_clear()
-        let obj = json_parse(output.get(0) ?? "\{\}")
-        assert_eq(json_type(json_get(obj, "priority")), JSON_INT)
-        assert_eq(json_type(json_get(obj, "tags")), JSON_ARRAY)
-        assert_eq(json_len(json_get(obj, "tags")), 2)
-        assert_eq(json_as_str(json_get(obj, "project")), "launch")
-        assert_eq(json_type(json_get(obj, "is_blocked")), JSON_BOOL)
-        let activity_node = json_get(obj, "activity_log")
-        assert(activity_node != -1)
-        assert_eq(json_type(activity_node), JSON_ARRAY)
-        assert_eq(json_len(activity_node), 1)
-        assert_eq(json_as_str(json_get(json_at(activity_node, 0), "action")), "created")
+        let obj = parse_output(output, "\{\}")
+        assert(field(obj, "priority").is_int())
+        assert(field(obj, "tags").is_array())
+        assert_eq(count(field(obj, "tags")), 2)
+        assert_eq(str_of(field(obj, "project")), "launch")
+        assert(field(obj, "is_blocked").is_bool())
+        let activity_node = field(obj, "activity_log")
+        assert(obj.get("activity_log").is_some())
+        assert(activity_node.is_array())
+        assert_eq(count(activity_node), 1)
+        assert_eq(str_of(field(item(activity_node, 0), "action")), "created")
     }
 }
 
 test "cmd_project_show json includes done total and task is_blocked" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('BLOCKER1', 'Blocker', 'open', 2, 'PROJ0001')").unwrap()
@@ -180,23 +205,22 @@ test "cmd_project_show json includes done total and task is_blocked" {
         with capture_print(output) {
             cmd_project_show("launch", true)
         }
-        json_clear()
-        let obj = json_parse(output.get(0) ?? "\{\}")
-        assert_eq(json_type(json_get(obj, "done")), JSON_INT)
-        assert_eq(json_as_int(json_get(obj, "done")), 0)
-        assert_eq(json_type(json_get(obj, "total")), JSON_INT)
-        assert_eq(json_as_int(json_get(obj, "total")), 2)
+        let obj = parse_output(output, "\{\}")
+        assert(field(obj, "done").is_int())
+        assert_eq(int_of(field(obj, "done")), 0)
+        assert(field(obj, "total").is_int())
+        assert_eq(int_of(field(obj, "total")), 2)
 
-        let tasks_node = json_get(obj, "tasks")
-        assert_eq(json_len(tasks_node), 2)
+        let tasks_node = field(obj, "tasks")
+        assert_eq(count(tasks_node), 2)
         let mut i = 0
         let mut found_blocked = false
-        while i < json_len(tasks_node) {
-            let t = json_at(tasks_node, i)
-            if json_as_str(json_get(t, "id")) == "br-BLOCKED1" {
+        while i < count(tasks_node) {
+            let t = item(tasks_node, i)
+            if str_of(field(t, "id")) == "br-BLOCKED1" {
                 found_blocked = true
-                assert_eq(json_type(json_get(t, "is_blocked")), JSON_BOOL)
-                assert_eq(json_as_bool(json_get(t, "is_blocked")), 1)
+                assert(field(t, "is_blocked").is_bool())
+                assert_eq(bool_of(field(t, "is_blocked")), true)
             }
             i = i + 1
         }
@@ -213,43 +237,41 @@ fn seed_task_with_comma_tag(id: Str) ! DB.Write {
 }
 
 test "cmd_ls json keeps a comma-bearing tag as one element" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         seed_task_with_comma_tag("TASK0001")
         let mut output: List[Str] = []
         with capture_print(output) {
             cmd_ls("", [], "", true, false, false)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let tags_node = json_get(json_at(root, 0), "tags")
-        assert_eq(json_type(tags_node), JSON_ARRAY)
-        assert_eq(json_len(tags_node), 1)
-        assert_eq(json_as_str(json_at(tags_node, 0)), "a,b")
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let tags_node = field(item(root, 0), "tags")
+        assert(tags_node.is_array())
+        assert_eq(count(tags_node), 1)
+        assert_eq(str_of(item(tags_node, 0)), "a,b")
     }
 }
 
 test "cmd_ready json keeps a comma-bearing tag as one element" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         seed_task_with_comma_tag("TASK0001")
         let mut output: List[Str] = []
         with capture_print(output) {
             cmd_ready([], "", true)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let tags_node = json_get(json_at(root, 0), "tags")
-        assert_eq(json_type(tags_node), JSON_ARRAY)
-        assert_eq(json_len(tags_node), 1)
-        assert_eq(json_as_str(json_at(tags_node, 0)), "a,b")
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let tags_node = field(item(root, 0), "tags")
+        assert(tags_node.is_array())
+        assert_eq(count(tags_node), 1)
+        assert_eq(str_of(item(tags_node, 0)), "a,b")
     }
 }
 
 test "cmd_blocked json keeps a comma-bearing tag as one element" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKER1', 'Blocker', 'open', 2)").unwrap()
         seed_task_with_comma_tag("BLOCKED1")
@@ -258,35 +280,33 @@ test "cmd_blocked json keeps a comma-bearing tag as one element" {
         with capture_print(output) {
             cmd_blocked([], "", true)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let tags_node = json_get(json_at(root, 0), "tags")
-        assert_eq(json_type(tags_node), JSON_ARRAY)
-        assert_eq(json_len(tags_node), 1)
-        assert_eq(json_as_str(json_at(tags_node, 0)), "a,b")
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let tags_node = field(item(root, 0), "tags")
+        assert(tags_node.is_array())
+        assert_eq(count(tags_node), 1)
+        assert_eq(str_of(item(tags_node, 0)), "a,b")
     }
 }
 
 test "cmd_show json keeps a comma-bearing tag as one element" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         seed_task_with_comma_tag("TASK0001")
         let mut output: List[Str] = []
         with capture_print(output) {
             cmd_show("TASK0001", true)
         }
-        json_clear()
-        let obj = json_parse(output.get(0) ?? "\{\}")
-        let tags_node = json_get(obj, "tags")
-        assert_eq(json_type(tags_node), JSON_ARRAY)
-        assert_eq(json_len(tags_node), 1)
-        assert_eq(json_as_str(json_at(tags_node, 0)), "a,b")
+        let obj = parse_output(output, "\{\}")
+        let tags_node = field(obj, "tags")
+        assert(tags_node.is_array())
+        assert_eq(count(tags_node), 1)
+        assert_eq(str_of(item(tags_node, 0)), "a,b")
     }
 }
 
 test "cmd_project_ls json keeps a comma-bearing project tag as one element" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO project_tags (project_id, tag) VALUES ('PROJ0001', 'x,y')").unwrap()
@@ -294,18 +314,17 @@ test "cmd_project_ls json keeps a comma-bearing project tag as one element" {
         with capture_print(output) {
             cmd_project_ls(true, [])
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        assert_eq(json_len(root), 1)
-        let tags_node = json_get(json_at(root, 0), "tags")
-        assert_eq(json_type(tags_node), JSON_ARRAY)
-        assert_eq(json_len(tags_node), 1)
-        assert_eq(json_as_str(json_at(tags_node, 0)), "x,y")
+        let root = parse_output(output, "[]")
+        assert_eq(count(root), 1)
+        let tags_node = field(item(root, 0), "tags")
+        assert(tags_node.is_array())
+        assert_eq(count(tags_node), 1)
+        assert_eq(str_of(item(tags_node, 0)), "x,y")
     }
 }
 
 test "cmd_project_show json keeps comma-bearing tags as one element in project and nested tasks" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO project_tags (project_id, tag) VALUES ('PROJ0001', 'x,y')").unwrap()
@@ -315,19 +334,18 @@ test "cmd_project_show json keeps comma-bearing tags as one element in project a
         with capture_print(output) {
             cmd_project_show("launch", true)
         }
-        json_clear()
-        let obj = json_parse(output.get(0) ?? "\{\}")
-        let project_tags_node = json_get(obj, "tags")
-        assert_eq(json_type(project_tags_node), JSON_ARRAY)
-        assert_eq(json_len(project_tags_node), 1)
-        assert_eq(json_as_str(json_at(project_tags_node, 0)), "x,y")
+        let obj = parse_output(output, "\{\}")
+        let project_tags_node = field(obj, "tags")
+        assert(project_tags_node.is_array())
+        assert_eq(count(project_tags_node), 1)
+        assert_eq(str_of(item(project_tags_node, 0)), "x,y")
 
-        let tasks_node = json_get(obj, "tasks")
-        assert_eq(json_len(tasks_node), 1)
-        let task_tags_node = json_get(json_at(tasks_node, 0), "tags")
-        assert_eq(json_type(task_tags_node), JSON_ARRAY)
-        assert_eq(json_len(task_tags_node), 1)
-        assert_eq(json_as_str(json_at(task_tags_node, 0)), "a,b")
+        let tasks_node = field(obj, "tasks")
+        assert_eq(count(tasks_node), 1)
+        let task_tags_node = field(item(tasks_node, 0), "tags")
+        assert(task_tags_node.is_array())
+        assert_eq(count(task_tags_node), 1)
+        assert_eq(str_of(item(task_tags_node, 0)), "a,b")
     }
 }
 
@@ -336,7 +354,7 @@ test "cmd_project_show json keeps comma-bearing tags as one element in project a
 // unwrap() because db.exec failed on the oversized interpolated statement.
 // Fixed in 14615c1 by binding description as a Template[DB] parameter.
 test "cmd_edit with a description over 4000 bytes does not panic" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'T', 'open', 2)").unwrap()
         let big_desc = long_string(5000)
@@ -350,7 +368,7 @@ test "cmd_edit with a description over 4000 bytes does not panic" {
 }
 
 test "cmd_ls json prefixes the task id with br-" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'T', 'open', 2)").unwrap()
         db.exec("INSERT INTO tags (task_id, tag) VALUES ('abc123', 'bug')").unwrap()
@@ -358,16 +376,15 @@ test "cmd_ls json prefixes the task id with br-" {
         with capture_print(output) {
             cmd_ls("", [], "", true, false, false)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        let obj = json_at(root, 0)
-        assert_eq(json_as_str(json_get(obj, "id")), "br-abc123")
-        assert_eq(json_len(json_get(obj, "tags")), 1)
+        let root = parse_output(output, "[]")
+        let obj = item(root, 0)
+        assert_eq(str_of(field(obj, "id")), "br-abc123")
+        assert_eq(count(field(obj, "tags")), 1)
     }
 }
 
 test "cmd_show json prefixes id, blocks and depends_on" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('def456', 'B', 'open', 2)").unwrap()
@@ -378,30 +395,28 @@ test "cmd_show json prefixes id, blocks and depends_on" {
         with capture_print(output) {
             cmd_show("def456", true)
         }
-        json_clear()
-        let obj = json_parse(output.get(0) ?? "\{\}")
-        assert_eq(json_as_str(json_get(obj, "id")), "br-def456")
-        assert_eq(json_as_str(json_at(json_get(obj, "blocks"), 0)), "br-ghj789")
-        assert_eq(json_as_str(json_at(json_get(obj, "depends_on"), 0)), "br-abc123")
+        let obj = parse_output(output, "\{\}")
+        assert_eq(str_of(field(obj, "id")), "br-def456")
+        assert_eq(str_of(item(field(obj, "blocks"), 0)), "br-ghj789")
+        assert_eq(str_of(item(field(obj, "depends_on"), 0)), "br-abc123")
     }
 }
 
 test "cmd_show accepts a br- prefixed id" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'A', 'open', 2)").unwrap()
         let mut output: List[Str] = []
         with capture_print(output) {
             cmd_show("br-abc", true)
         }
-        json_clear()
-        let obj = json_parse(output.get(0) ?? "\{\}")
-        assert_eq(json_as_str(json_get(obj, "id")), "br-abc123")
+        let obj = parse_output(output, "\{\}")
+        assert_eq(str_of(field(obj, "id")), "br-abc123")
     }
 }
 
 test "cmd_project_ls json prefixes the project id and keeps its tags" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'launch')").unwrap()
         db.exec("INSERT INTO project_tags (project_id, tag) VALUES ('p1aaaa', 'x')").unwrap()
@@ -409,16 +424,15 @@ test "cmd_project_ls json prefixes the project id and keeps its tags" {
         with capture_print(output) {
             cmd_project_ls(true, [])
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        let obj = json_at(root, 0)
-        assert_eq(json_as_str(json_get(obj, "id")), "br-p1aaaa")
-        assert_eq(json_len(json_get(obj, "tags")), 1)
+        let root = parse_output(output, "[]")
+        let obj = item(root, 0)
+        assert_eq(str_of(field(obj, "id")), "br-p1aaaa")
+        assert_eq(count(field(obj, "tags")), 1)
     }
 }
 
 test "cmd_project_show json prefixes the project id and nested task ids" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('abc123', 'T', 'open', 2, 'p1aaaa')").unwrap()
@@ -426,15 +440,14 @@ test "cmd_project_show json prefixes the project id and nested task ids" {
         with capture_print(output) {
             cmd_project_show("br-p1a", true)
         }
-        json_clear()
-        let obj = json_parse(output.get(0) ?? "\{\}")
-        assert_eq(json_as_str(json_get(obj, "id")), "br-p1aaaa")
-        assert_eq(json_as_str(json_get(json_at(json_get(obj, "tasks"), 0), "id")), "br-abc123")
+        let obj = parse_output(output, "\{\}")
+        assert_eq(str_of(field(obj, "id")), "br-p1aaaa")
+        assert_eq(str_of(field(item(field(obj, "tasks"), 0), "id")), "br-abc123")
     }
 }
 
 test "cmd_blocked text prefixes every blocker id" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('aaa111', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('bbb222', 'B', 'open', 2)").unwrap()
@@ -455,7 +468,7 @@ test "cmd_blocked text prefixes every blocker id" {
 }
 
 test "cmd_blocked json prefixes every blocker id" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('aaa111', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('bbb222', 'B', 'open', 2)").unwrap()
@@ -466,13 +479,12 @@ test "cmd_blocked json prefixes every blocker id" {
         with capture_print(output) {
             cmd_blocked([], "", true)
         }
-        json_clear()
-        let root = json_parse(output.get(0) ?? "[]")
-        let obj = json_at(root, 0)
-        assert_eq(json_as_str(json_get(obj, "id")), "br-ccc333")
-        let blockers_node = json_get(obj, "blockers")
-        assert_eq(json_len(blockers_node), 2)
-        assert(json_as_str(json_at(blockers_node, 0)).starts_with("br-"))
-        assert(json_as_str(json_at(blockers_node, 1)).starts_with("br-"))
+        let root = parse_output(output, "[]")
+        let obj = item(root, 0)
+        assert_eq(str_of(field(obj, "id")), "br-ccc333")
+        let blockers_node = field(obj, "blockers")
+        assert_eq(count(blockers_node), 2)
+        assert(str_of(item(blockers_node, 0)).starts_with("br-"))
+        assert(str_of(item(blockers_node, 1)).starts_with("br-"))
     }
 }

@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 10
     container:
       # Keep in sync with blink-version in blink.toml and the image tag in release.yml.
-      image: ghcr.io/blinklang/blink:0.60.0
+      image: ghcr.io/blinklang/blink:0.62.0
     steps:
       - uses: actions/checkout@v7
 

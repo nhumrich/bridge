@@ -1,9 +1,7 @@
 [package]
-name = "bridge"
+name = "nhumrich/bridge"
 version = "0.14.0"
-blink-version = "0.60.0"
-
-[native-dependencies]
-sqlite3 = { path = "vendor/sqlite3/sqlite3.c" }
+blink-version = "0.62.0"
 
 [dependencies]
+"blinklang/sqlite" = { git = "https://github.com/blinklang/sqlite.git" }

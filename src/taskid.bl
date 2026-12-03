@@ -57,19 +57,19 @@ pub fn id_from_seed(seed: Int) -> Str {
     out.join("")
 }
 
-// nonce only feeds the process.run-failure fallback: getpid() is constant and
-// time_ms() may not advance across a tight no-sleep retry loop, so without it
+// nonce only feeds the process.run-failure fallback: env.pid() is constant and
+// the clock may not advance across a tight no-sleep retry loop, so without it
 // every fallback attempt in generate_unique_task_id/generate_unique_project_id
 // would compute the identical seed and defeat the retry entirely.
-pub fn generate_id(nonce: Int) -> Str ! Process.Spawn {
+pub fn generate_id(nonce: Int) -> Str ! Process.Spawn, Time.Read, Env.Read {
     match process.run("sh", ["-c", "head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n'"]) {
         Ok(result) => {
             if !result.success() {
-                return id_from_seed(time_ms() * 1000 + getpid() + nonce)
+                return id_from_seed(time.read().to_unix_ms() * 1000 + env.pid() + nonce)
             }
             id_from_hex(result.out.trim())
         }
-        Err(_) => id_from_seed(time_ms() * 1000 + getpid() + nonce)
+        Err(_) => id_from_seed(time.read().to_unix_ms() * 1000 + env.pid() + nonce)
     }
 }
 

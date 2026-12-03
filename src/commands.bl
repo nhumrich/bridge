@@ -2,7 +2,8 @@ import std.db
 import std.db_row
 import taskid.{generate_id, is_valid_id, display_id, strip_id_prefix}
 import display.{short_id, shown_id, format_priority, format_task_line, format_task_detail, format_activity_line, format_note_line, format_project_line}
-import std.json.{json_new_array, json_new_object, json_set, json_new_str, json_new_int, json_new_bool, json_push, json_encode, json_clear, json_parse, json_get, json_as_str, json_at, json_len}
+import std.json
+import std.json.{JsonValue, JsonValueOps, JsonError}
 import std.path.{path_join}
 
 fn path_exists(p: Str) -> Bool ! FS.Read {
@@ -282,62 +283,66 @@ fn blocker_display_ids(csv: Str) -> List[Str] {
     out
 }
 
-fn str_list_to_json_array(items: List[Str]) -> Int {
-    let arr = json_new_array()
+fn str_list_to_json_array(items: List[Str]) -> JsonValue {
+    let mut out: List[JsonValue] = []
     for item in items {
-        json_push(arr, json_new_str(item))
+        out.push(JsonValue.Str(value: item))
     }
-    arr
+    JsonValue.Array(items: out)
+}
+
+fn json_bool_flag(flag: Bool) -> JsonValue {
+    JsonValue.Bool(value: flag)
 }
 
 // The fields every task-shaped JSON row carries. Callers append their own extras
 // (is_blocked for ls, blockers for blocked) before the trailing "project" key.
-fn task_json_base(t: TaskRow) -> Int ! DB.Read {
-    let obj = json_new_object()
-    json_set(obj, "id", json_new_str(display_id(t.id)))
-    json_set(obj, "title", json_new_str(t.title))
-    json_set(obj, "priority", json_new_int(t.priority))
-    json_set(obj, "status", json_new_str(t.status))
-    json_set(obj, "tags", str_list_to_json_array(tags_list_for_task(t.id)))
-    obj
+fn task_json_base(t: TaskRow) -> List[(Str, JsonValue)] ! DB.Read {
+    [
+        ("id", JsonValue.Str(value: display_id(t.id))),
+        ("title", JsonValue.Str(value: t.title)),
+        ("priority", JsonValue.Int(value: t.priority)),
+        ("status", JsonValue.Str(value: t.status)),
+        ("tags", str_list_to_json_array(tags_list_for_task(t.id)))
+    ]
 }
 
-fn ls_task_row_to_json(t: TaskRow) -> Int ! DB.Read {
-    let obj = task_json_base(t)
-    json_set(obj, "is_blocked", json_new_bool(if t.is_blocked { 1 } else { 0 }))
-    json_set(obj, "project", json_new_str(t.project))
-    obj
+fn ls_task_row_to_json(t: TaskRow) -> JsonValue ! DB.Read {
+    let mut fields = task_json_base(t)
+    fields.push(("is_blocked", json_bool_flag(t.is_blocked)))
+    fields.push(("project", JsonValue.Str(value: t.project)))
+    JsonValue.Object(fields: fields)
 }
 
 fn ls_task_rows_to_json(task_rows: List[TaskRow]) -> Str ! DB.Read {
-    let arr = json_new_array()
+    let mut out: List[JsonValue] = []
     for t in task_rows {
-        json_push(arr, ls_task_row_to_json(t))
+        out.push(ls_task_row_to_json(t))
     }
-    json_encode(arr)
+    json.stringify(JsonValue.Array(items: out))
 }
 
 fn ready_task_rows_to_json(task_rows: List[TaskRow]) -> Str ! DB.Read {
-    let arr = json_new_array()
+    let mut out: List[JsonValue] = []
     for t in task_rows {
-        let obj = task_json_base(t)
-        json_set(obj, "project", json_new_str(t.project))
-        json_push(arr, obj)
+        let mut fields = task_json_base(t)
+        fields.push(("project", JsonValue.Str(value: t.project)))
+        out.push(JsonValue.Object(fields: fields))
     }
-    json_encode(arr)
+    json.stringify(JsonValue.Array(items: out))
 }
 
 fn blocked_rows_to_json(rows: List[db_row.Row]) -> Str ! DB.Read {
-    let arr = json_new_array()
+    let mut out: List[JsonValue] = []
     for row in rows {
         let t = parse_task_row(row, 6)
         let blockers = row.get_at(5) ?? ""
-        let obj = task_json_base(t)
-        json_set(obj, "blockers", str_list_to_json_array(blocker_display_ids(blockers)))
-        json_set(obj, "project", json_new_str(t.project))
-        json_push(arr, obj)
+        let mut fields = task_json_base(t)
+        fields.push(("blockers", str_list_to_json_array(blocker_display_ids(blockers))))
+        fields.push(("project", JsonValue.Str(value: t.project)))
+        out.push(JsonValue.Object(fields: fields))
     }
-    json_encode(arr)
+    json.stringify(JsonValue.Array(items: out))
 }
 
 // --- Activity Logging ---
@@ -382,7 +387,7 @@ pub fn is_project_id_taken(id: Str) -> Bool ! DB.Read {
 
 // The id space is ~2^30, so collisions are rare but not impossible at scale —
 // retry a handful of times before giving up rather than trusting one draw.
-pub fn generate_unique_task_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, DB.Read {
+pub fn generate_unique_task_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, Time.Read, Env.Read, DB.Read, Time.Read, Env.Read {
     let mut i = 0
     while i < 10 {
         let id = generate_id(i)
@@ -396,7 +401,7 @@ pub fn generate_unique_task_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, DB
     ""
 }
 
-pub fn generate_unique_project_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, DB.Read {
+pub fn generate_unique_project_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn, Time.Read, Env.Read, DB.Read, Time.Read, Env.Read {
     let mut i = 0
     while i < 10 {
         let id = generate_id(i)
@@ -412,7 +417,7 @@ pub fn generate_unique_project_id() -> Str ! Env.Exit, IO.Eprint, Process.Spawn,
 
 // --- CRUD Commands ---
 
-pub fn cmd_add(title: Str, description: Str, priority: Int, priority_explicit: Bool, tag_list: List[Str], project_ref: Str, session_id: Str) ! Env.Read, Env.Exit, IO.Print, IO.Eprint, Process.Spawn, DB.Read, DB.Write {
+pub fn cmd_add(title: Str, description: Str, priority: Int, priority_explicit: Bool, tag_list: List[Str], project_ref: Str, session_id: Str) ! Env.Read, Time.Read, Env.Exit, IO.Print, IO.Eprint, Process.Spawn, DB.Read, DB.Write {
     check_title_len(title)
     let id = generate_unique_task_id()
     if project_ref.is_empty() {
@@ -531,45 +536,45 @@ pub fn cmd_show(id_prefix: Str, json_mode: Bool) ! Env.Read, Env.Exit, IO.Print,
     let activity_rows = db.query("SELECT action, session_id, project_path, created_at FROM activity_log WHERE task_id = {id} ORDER BY created_at ASC").unwrap()
 
     if json_mode {
-        let obj = json_new_object()
-        json_set(obj, "id", json_new_str(display_id(id)))
-        json_set(obj, "title", json_new_str(title))
-        json_set(obj, "description", json_new_str(description))
-        json_set(obj, "status", json_new_str(status))
-        json_set(obj, "priority", json_new_int(priority))
-        json_set(obj, "created_at", json_new_str(created_at))
-        json_set(obj, "updated_at", json_new_str(updated_at))
-        json_set(obj, "closed_at", json_new_str(closed_at))
-        json_set(obj, "tags", str_list_to_json_array(tags_list))
-        json_set(obj, "project", json_new_str(project))
-        json_set(obj, "is_blocked", json_new_bool(if is_blocked { 1 } else { 0 }))
-        json_set(obj, "blocks", str_list_to_json_array(blocks_list))
-        json_set(obj, "depends_on", str_list_to_json_array(depends_on_list))
-
-        let notes_arr = json_new_array()
+        let mut notes: List[JsonValue] = []
         for nr in note_rows {
-            let note_obj = json_new_object()
-            json_set(note_obj, "content", json_new_str(nr.get_at(0) ?? ""))
-            json_set(note_obj, "source", json_new_str(nr.get_at(1) ?? ""))
-            json_set(note_obj, "session_id", json_new_str(nr.get_at(2) ?? ""))
-            json_set(note_obj, "project_path", json_new_str(nr.get_at(3) ?? ""))
-            json_set(note_obj, "created_at", json_new_str(nr.get_at(4) ?? ""))
-            json_push(notes_arr, note_obj)
+            notes.push(JsonValue.Object(fields: [
+                ("content", JsonValue.Str(value: nr.get_at(0) ?? "")),
+                ("source", JsonValue.Str(value: nr.get_at(1) ?? "")),
+                ("session_id", JsonValue.Str(value: nr.get_at(2) ?? "")),
+                ("project_path", JsonValue.Str(value: nr.get_at(3) ?? "")),
+                ("created_at", JsonValue.Str(value: nr.get_at(4) ?? ""))
+            ]))
         }
-        json_set(obj, "notes", notes_arr)
 
-        let activity_arr = json_new_array()
+        let mut activity: List[JsonValue] = []
         for ar in activity_rows {
-            let activity_obj = json_new_object()
-            json_set(activity_obj, "action", json_new_str(ar.get_at(0) ?? ""))
-            json_set(activity_obj, "session_id", json_new_str(ar.get_at(1) ?? ""))
-            json_set(activity_obj, "project_path", json_new_str(ar.get_at(2) ?? ""))
-            json_set(activity_obj, "created_at", json_new_str(ar.get_at(3) ?? ""))
-            json_push(activity_arr, activity_obj)
+            activity.push(JsonValue.Object(fields: [
+                ("action", JsonValue.Str(value: ar.get_at(0) ?? "")),
+                ("session_id", JsonValue.Str(value: ar.get_at(1) ?? "")),
+                ("project_path", JsonValue.Str(value: ar.get_at(2) ?? "")),
+                ("created_at", JsonValue.Str(value: ar.get_at(3) ?? ""))
+            ]))
         }
-        json_set(obj, "activity_log", activity_arr)
 
-        io.println(json_encode(obj))
+        let obj = JsonValue.Object(fields: [
+            ("id", JsonValue.Str(value: display_id(id))),
+            ("title", JsonValue.Str(value: title)),
+            ("description", JsonValue.Str(value: description)),
+            ("status", JsonValue.Str(value: status)),
+            ("priority", JsonValue.Int(value: priority)),
+            ("created_at", JsonValue.Str(value: created_at)),
+            ("updated_at", JsonValue.Str(value: updated_at)),
+            ("closed_at", JsonValue.Str(value: closed_at)),
+            ("tags", str_list_to_json_array(tags_list)),
+            ("project", JsonValue.Str(value: project)),
+            ("is_blocked", json_bool_flag(is_blocked)),
+            ("blocks", str_list_to_json_array(blocks_list)),
+            ("depends_on", str_list_to_json_array(depends_on_list)),
+            ("notes", JsonValue.Array(items: notes)),
+            ("activity_log", JsonValue.Array(items: activity))
+        ])
+        io.println(json.stringify(obj))
         return
     }
 
@@ -758,7 +763,7 @@ pub fn try_project_name_available(name: Str) -> Result[Str, Str] ! DB.Read {
     try_project_name_available_excluding(name, "")
 }
 
-pub fn cmd_project_add(name: Str, description: Str, tag_list: List[Str]) ! Env.Exit, IO.Print, IO.Eprint, Process.Spawn, DB.Read, DB.Write {
+pub fn cmd_project_add(name: Str, description: Str, tag_list: List[Str]) ! Env.Read, Time.Read, Env.Exit, IO.Print, IO.Eprint, Process.Spawn, DB.Read, DB.Write {
     let available = try_project_name_available(name)
     if available.is_err() {
         io.eprintln(available.unwrap_err())
@@ -783,18 +788,18 @@ pub fn cmd_project_ls(json_mode: Bool, tag_filters: List[Str]) ! Env.Read, IO.Pr
     let rows = query_projects_filtered(where_clause)
 
     if json_mode {
-        let arr = json_new_array()
+        let mut out: List[JsonValue] = []
         for row in rows {
-            let obj = json_new_object()
-            json_set(obj, "id", json_new_str(display_id(row.get_at(0) ?? "")))
-            json_set(obj, "name", json_new_str(row.get_at(1) ?? ""))
-            json_set(obj, "status", json_new_str(row.get_at(2) ?? ""))
-            json_set(obj, "done", json_new_int((row.get_at(3) ?? "0").to_int()))
-            json_set(obj, "total", json_new_int((row.get_at(4) ?? "0").to_int()))
-            json_set(obj, "tags", str_list_to_json_array(project_tags_list(row.get_at(0) ?? "")))
-            json_push(arr, obj)
+            out.push(JsonValue.Object(fields: [
+                ("id", JsonValue.Str(value: display_id(row.get_at(0) ?? ""))),
+                ("name", JsonValue.Str(value: row.get_at(1) ?? "")),
+                ("status", JsonValue.Str(value: row.get_at(2) ?? "")),
+                ("done", JsonValue.Int(value: (row.get_at(3) ?? "0").to_int())),
+                ("total", JsonValue.Int(value: (row.get_at(4) ?? "0").to_int())),
+                ("tags", str_list_to_json_array(project_tags_list(row.get_at(0) ?? "")))
+            ]))
         }
-        io.println(json_encode(arr))
+        io.println(json.stringify(JsonValue.Array(items: out)))
         return
     }
 
@@ -837,23 +842,24 @@ pub fn cmd_project_show(ref: Str, json_mode: Bool) ! Env.Read, Env.Exit, IO.Prin
     }
 
     if json_mode {
-        let obj = json_new_object()
-        json_set(obj, "id", json_new_str(display_id(id)))
-        json_set(obj, "name", json_new_str(name))
-        json_set(obj, "description", json_new_str(description))
-        json_set(obj, "status", json_new_str(status))
-        json_set(obj, "created_at", json_new_str(created_at))
-        json_set(obj, "updated_at", json_new_str(updated_at))
-        json_set(obj, "tags", str_list_to_json_array(project_tag_list))
-        json_set(obj, "done", json_new_int(done))
-        json_set(obj, "total", json_new_int(total))
-        let tasks_arr = json_new_array()
+        let mut tasks: List[JsonValue] = []
         for tr in task_rows {
             let t = parse_task_row_with_blocked(tr, 5, 6)
-            json_push(tasks_arr, ls_task_row_to_json(t))
+            tasks.push(ls_task_row_to_json(t))
         }
-        json_set(obj, "tasks", tasks_arr)
-        io.println(json_encode(obj))
+        let obj = JsonValue.Object(fields: [
+            ("id", JsonValue.Str(value: display_id(id))),
+            ("name", JsonValue.Str(value: name)),
+            ("description", JsonValue.Str(value: description)),
+            ("status", JsonValue.Str(value: status)),
+            ("created_at", JsonValue.Str(value: created_at)),
+            ("updated_at", JsonValue.Str(value: updated_at)),
+            ("tags", str_list_to_json_array(project_tag_list)),
+            ("done", JsonValue.Int(value: done)),
+            ("total", JsonValue.Int(value: total)),
+            ("tasks", JsonValue.Array(items: tasks))
+        ])
+        io.println(json.stringify(obj))
         return
     }
 
@@ -1386,7 +1392,7 @@ pub fn diff_tags(old_tags: List[Str], new_tags_str: Str) -> TagDiff {
 // $TMPDIR + a fresh generate_id() suffix per call, so two concurrent `br vi` on the
 // same task never land on the same path. Not a fix for the TOCTOU class (see commit
 // message) — just eliminates the same-task collision.
-pub fn vi_tmp_path(sid: Str) -> Str ! Env.Read, Process.Spawn {
+pub fn vi_tmp_path(sid: Str) -> Str ! Env.Read, Time.Read, Process.Spawn, Time.Read {
     let configured = env.var("TMPDIR") ?? ""
     // An exported-but-empty TMPDIR would otherwise root the temp file at "/", where
     // write fails and cmd_vi dies with a misleading "title cannot be empty".
@@ -1406,7 +1412,7 @@ pub fn editor_command(editor: Str, path: Str) -> Str {
     "{editor} {shell_quote(path)} </dev/tty >/dev/tty 2>/dev/tty"
 }
 
-pub fn cmd_vi(id_prefix: Str) ! Env.Read, Env.Exit, FS.Read, FS.Write, IO.Print, IO.Eprint, Process.Spawn, DB.Read, DB.Write {
+pub fn cmd_vi(id_prefix: Str) ! Env.Read, Time.Read, Env.Exit, FS.Read, FS.Write, IO.Print, IO.Eprint, Process.Spawn, DB.Read, DB.Write {
     let id = resolve_id(id_prefix)
     let sid = short_id(id)
 
@@ -1605,74 +1611,80 @@ fn install_bridge_md(home: Str) ! Env.Exit, FS.Read, FS.Write, IO.Print, IO.Epri
     }
 }
 
+fn json_items(v: JsonValue) -> List[JsonValue] {
+    let mut out: List[JsonValue] = []
+    let mut i = 0
+    while i < v.len() {
+        out.push(v.at(i) ?? JsonValue.Null)
+        i = i + 1
+    }
+    out
+}
+
+// Replaces the key in place, or appends it, so unrelated keys keep their order.
+fn json_with_field(obj: JsonValue, key: Str, value: JsonValue) -> JsonValue {
+    let mut fields: List[(Str, JsonValue)] = []
+    let mut found = false
+    for k in obj.keys() {
+        if k == key {
+            fields.push((k, value))
+            found = true
+        } else {
+            fields.push((k, obj.get(k) ?? JsonValue.Null))
+        }
+    }
+    if !found {
+        fields.push((key, value))
+    }
+    JsonValue.Object(fields: fields)
+}
+
+fn is_session_hook_entry(entry: JsonValue) -> Bool {
+    let inner = entry.get("hooks") ?? JsonValue.Null
+    for h in json_items(inner) {
+        let cmd = (h.get("command") ?? JsonValue.Null).as_str() ?? ""
+        if cmd.contains("BR_SESSION_ID") {
+            return true
+        }
+    }
+    false
+}
+
 fn install_hook(home: Str) ! Env.Exit, FS.Read, FS.Write, IO.Print, IO.Eprint {
     let settings_path = "{home}/.claude/settings.json"
     let hook_cmd = #"bash -c 'read input; sid=$(echo "$input" | sed -n '"'"'s/.*"session_id":"\([^"]*\)".*/\1/p'"'"'); [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$sid" ] && echo "export BR_SESSION_ID=$sid" >> "$CLAUDE_ENV_FILE"'"#
 
-    json_clear()
-    let mut root = -1
+    let mut root = JsonValue.Object(fields: [])
     if path_exists(settings_path) {
         let content = read_or_exit(settings_path)
         if !content.trim().is_empty() {
-            root = json_parse(content)
-        }
-    }
-    if root == -1 {
-        root = json_new_object()
-    }
-
-    let mut hooks_node = json_get(root, "hooks")
-    if hooks_node == -1 {
-        hooks_node = json_new_object()
-        json_set(root, "hooks", hooks_node)
-    }
-
-    let mut ss_arr = json_get(hooks_node, "SessionStart")
-    if ss_arr == -1 {
-        ss_arr = json_new_array()
-        json_set(hooks_node, "SessionStart", ss_arr)
-    }
-
-    let mut already_installed = false
-    let mut idx = 0
-    while idx < json_len(ss_arr) {
-        let entry = json_at(ss_arr, idx)
-        let inner_hooks = json_get(entry, "hooks")
-        if inner_hooks != -1 {
-            let mut j = 0
-            while j < json_len(inner_hooks) {
-                let h = json_at(inner_hooks, j)
-                let cmd_node = json_get(h, "command")
-                if cmd_node != -1 {
-                    let cmd = json_as_str(cmd_node)
-                    if cmd.contains("BR_SESSION_ID") {
-                        already_installed = true
-                    }
-                }
-                j = j + 1
+            match json.parse(content) {
+                Ok(v) => { root = v }
+                Err(_) => {}
             }
         }
-        idx = idx + 1
     }
 
-    if already_installed {
-        io.println("  Hook: already installed")
-        return
+    let hooks_node = root.get("hooks") ?? JsonValue.Object(fields: [])
+    let ss_arr = hooks_node.get("SessionStart") ?? JsonValue.Array(items: [])
+
+    let mut entries = json_items(ss_arr)
+    for entry in entries {
+        if is_session_hook_entry(entry) {
+            io.println("  Hook: already installed")
+            return
+        }
     }
 
-    let hook_obj = json_new_object()
-    json_set(hook_obj, "type", json_new_str("command"))
-    json_set(hook_obj, "command", json_new_str(hook_cmd))
+    let hook_obj = JsonValue.Object(fields: [
+        ("type", JsonValue.Str(value: "command")),
+        ("command", JsonValue.Str(value: hook_cmd))
+    ])
+    entries.push(JsonValue.Object(fields: [("hooks", JsonValue.Array(items: [hook_obj]))]))
 
-    let inner_arr = json_new_array()
-    json_push(inner_arr, hook_obj)
-
-    let entry = json_new_object()
-    json_set(entry, "hooks", inner_arr)
-
-    json_push(ss_arr, entry)
-
-    write_or_exit(settings_path, json_encode(root))
+    let new_hooks = json_with_field(hooks_node, "SessionStart", JsonValue.Array(items: entries))
+    let new_root = json_with_field(root, "hooks", new_hooks)
+    write_or_exit(settings_path, json.stringify(new_root))
     io.println("  Hook: SessionStart (BR_SESSION_ID)")
 }
 
@@ -1741,54 +1753,34 @@ fn uninstall_hook(home: Str) ! Env.Exit, FS.Read, FS.Write, IO.Print, IO.Eprint 
         return
     }
 
-    json_clear()
-    let root = json_parse(content)
-    if root == -1 {
-        return
+    let root = match json.parse(content) {
+        Ok(v) => v
+        Err(_) => return
     }
 
-    let hooks_node = json_get(root, "hooks")
-    if hooks_node == -1 {
-        return
+    let hooks_node = match root.get("hooks") {
+        Some(v) => v
+        None => return
     }
 
-    let ss_arr = json_get(hooks_node, "SessionStart")
-    if ss_arr == -1 {
-        return
+    let ss_arr = match hooks_node.get("SessionStart") {
+        Some(v) => v
+        None => return
     }
 
-    let mut new_arr = json_new_array()
+    let mut kept: List[JsonValue] = []
     let mut removed = false
-    let mut idx = 0
-    while idx < json_len(ss_arr) {
-        let entry = json_at(ss_arr, idx)
-        let mut is_ours = false
-        let inner_hooks = json_get(entry, "hooks")
-        if inner_hooks != -1 {
-            let mut j = 0
-            while j < json_len(inner_hooks) {
-                let h = json_at(inner_hooks, j)
-                let cmd_node = json_get(h, "command")
-                if cmd_node != -1 {
-                    let cmd = json_as_str(cmd_node)
-                    if cmd.contains("BR_SESSION_ID") {
-                        is_ours = true
-                    }
-                }
-                j = j + 1
-            }
-        }
-        if is_ours {
+    for entry in json_items(ss_arr) {
+        if is_session_hook_entry(entry) {
             removed = true
         } else {
-            json_push(new_arr, entry)
+            kept.push(entry)
         }
-        idx = idx + 1
     }
 
     if removed {
-        json_set(hooks_node, "SessionStart", new_arr)
-        write_or_exit(settings_path, json_encode(root))
+        let new_hooks = json_with_field(hooks_node, "SessionStart", JsonValue.Array(items: kept))
+        write_or_exit(settings_path, json.stringify(json_with_field(root, "hooks", new_hooks)))
         io.println("  Removed: SessionStart hook")
     }
 }

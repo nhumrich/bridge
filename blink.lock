@@ -1,4 +1,11 @@
 [metadata]
 lockfile-version = 1
-blink-version = "0.60.0"
-generated = "2026-11-04T00:34:51Z"
+blink-version = "0.62.0-dev+20261203055116"
+generated = "2026-12-03T16:24:54Z"
+
+[[package]]
+name = "blinklang/sqlite"
+version = "0.1.0"
+source = "git:https://github.com/blinklang/sqlite.git#ac291d1e92ba5b455d8266519ac8b8000bd51116"
+hash = "e58fe1a5df3fc891ef569a6ba4da500e1127f40103ebdb0decfb9a438c44d53c"
+capabilities = []

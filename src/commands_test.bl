@@ -1,4 +1,5 @@
 import std.db
+import blinklang.sqlite
 import store.{init_db}
 import commands.{sql_escape, escape_like_pattern, try_resolve_id, try_resolve_project_id, build_tag_clauses, build_project_tag_clauses, build_project_clause, resolve_project_id, list_contains, cmd_ready, cmd_ls, cmd_add, cmd_edit, cmd_done, cmd_start, cmd_dep_add, cmd_graph, cmd_project_add, cmd_project_ls, cmd_project_show, cmd_project_tag, cmd_project_untag, cmd_project_rm, set_task_status, has_cycle, is_task_id_taken, generate_unique_task_id, run_transition_batch}
 import taskid.{is_valid_id}
@@ -82,7 +83,7 @@ test "list_contains empty list" {
 }
 
 test "cmd_ready shows open tasks" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'Open task', 'open', 2)").unwrap()
         let mut output: List[Str] = []
@@ -95,7 +96,7 @@ test "cmd_ready shows open tasks" {
 }
 
 test "cmd_ready shows in_progress tasks" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'Active task', 'in_progress', 2)").unwrap()
         let mut output: List[Str] = []
@@ -108,7 +109,7 @@ test "cmd_ready shows in_progress tasks" {
 }
 
 test "cmd_ready excludes done and cancelled" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'Done task', 'done', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0002', 'Cancelled task', 'cancelled', 2)").unwrap()
@@ -122,7 +123,7 @@ test "cmd_ready excludes done and cancelled" {
 }
 
 test "cmd_ready excludes blocked tasks" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKER1', 'Blocker', 'open', 1)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKED1', 'Blocked', 'open', 2)").unwrap()
@@ -138,7 +139,7 @@ test "cmd_ready excludes blocked tasks" {
 }
 
 test "cmd_ready includes task whose blocker is done" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKER1', 'Blocker', 'done', 1)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKED1', 'Unblocked now', 'open', 2)").unwrap()
@@ -153,7 +154,7 @@ test "cmd_ready includes task whose blocker is done" {
 }
 
 test "cmd_ready includes task whose blocker is cancelled" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKER1', 'Blocker', 'cancelled', 1)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('BLOCKED1', 'Unblocked now', 'open', 2)").unwrap()
@@ -168,7 +169,7 @@ test "cmd_ready includes task whose blocker is cancelled" {
 }
 
 test "cmd_add creates a task" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         let mut output: List[Str] = []
         with capture_print(output) {
@@ -195,7 +196,7 @@ test "cmd_add creates a task" {
 }
 
 test "cmd_add flags a defaulted priority" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         let mut output: List[Str] = []
         with capture_print(output) {
@@ -208,7 +209,7 @@ test "cmd_add flags a defaulted priority" {
 }
 
 test "cmd_done marks task done" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'To finish', 'open', 2)").unwrap()
         let mut output: List[Str] = []
@@ -221,7 +222,7 @@ test "cmd_done marks task done" {
 }
 
 test "cmd_start marks task in_progress" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'To start', 'open', 2)").unwrap()
         let mut output: List[Str] = []
@@ -234,7 +235,7 @@ test "cmd_start marks task in_progress" {
 }
 
 test "run_transition_batch closes all good ids and reports zero failures" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('taska001', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('taskb001', 'B', 'open', 2)").unwrap()
@@ -254,7 +255,7 @@ test "run_transition_batch closes all good ids and reports zero failures" {
 }
 
 test "run_transition_batch is best-effort around a bad id in the middle" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('taska001', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('taskc001', 'C', 'open', 2)").unwrap()
@@ -272,7 +273,7 @@ test "run_transition_batch is best-effort around a bad id in the middle" {
 }
 
 test "run_transition_batch counts an ambiguous prefix as a failure" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('taska001', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('taska002', 'A2', 'open', 2)").unwrap()
@@ -293,7 +294,7 @@ test "run_transition_batch counts an ambiguous prefix as a failure" {
 }
 
 test "set_task_status to done sets closed_at" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'T', 'open', 2)").unwrap()
         set_task_status("TASK0001", "done")
@@ -304,7 +305,7 @@ test "set_task_status to done sets closed_at" {
 }
 
 test "set_task_status reopen clears closed_at" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority, closed_at) VALUES ('TASK0001', 'T', 'done', 2, '2026-01-01T00:00:00Z')").unwrap()
         set_task_status("TASK0001", "open")
@@ -315,7 +316,7 @@ test "set_task_status reopen clears closed_at" {
 }
 
 test "has_cycle detects transitive cycle" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASKA001', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASKB001', 'B', 'open', 2)").unwrap()
@@ -334,7 +335,7 @@ test "has_cycle detects transitive cycle" {
 }
 
 test "cmd_dep_add accepts diamond dependency" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASKA001', 'A', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASKB001', 'B', 'open', 2)").unwrap()
@@ -357,7 +358,7 @@ test "cmd_dep_add accepts diamond dependency" {
 }
 
 test "cmd_dep_add creates dependency" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'Blocker', 'open', 1)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0002', 'Blocked', 'open', 2)").unwrap()
@@ -383,7 +384,7 @@ fn project_id_by_name(name: Str) -> Str ! DB.Read {
 }
 
 test "init_db adds project_id column to tasks" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         let cols = db.query("PRAGMA table_info(tasks)").unwrap()
         let mut has_project_id = false
@@ -397,7 +398,7 @@ test "init_db adds project_id column to tasks" {
 }
 
 test "init_db is idempotent" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         setup_test_db()
         let cols = db.query("PRAGMA table_info(tasks)").unwrap()
@@ -412,14 +413,14 @@ test "init_db is idempotent" {
 }
 
 test "build_project_clause empty ref" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         assert_eq(build_project_clause(""), "")
     }
 }
 
 test "build_project_clause resolves to project id" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         let clause = build_project_clause("launch")
@@ -428,7 +429,7 @@ test "build_project_clause resolves to project id" {
 }
 
 test "resolve_project_id by exact name" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         assert_eq(resolve_project_id("launch"), "PROJ0001")
@@ -436,7 +437,7 @@ test "resolve_project_id by exact name" {
 }
 
 test "resolve_project_id by id prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('proj0001', 'launch')").unwrap()
         assert_eq(resolve_project_id("proj00"), "proj0001")
@@ -444,7 +445,7 @@ test "resolve_project_id by id prefix" {
 }
 
 test "cmd_project_add creates project" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         let mut output: List[Str] = []
         with capture_print(output) {
@@ -460,7 +461,7 @@ test "cmd_project_add creates project" {
 }
 
 test "cmd_project_add with tags inserts project_tags" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         let mut output: List[Str] = []
         with capture_print(output) {
@@ -475,7 +476,7 @@ test "cmd_project_add with tags inserts project_tags" {
 }
 
 test "cmd_project_tag adds project_tags rows" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         let mut output: List[Str] = []
@@ -490,7 +491,7 @@ test "cmd_project_tag adds project_tags rows" {
 }
 
 test "cmd_project_untag removes project_tags rows" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO project_tags (project_id, tag) VALUES ('PROJ0001', 'urgent')").unwrap()
@@ -506,7 +507,7 @@ test "cmd_project_untag removes project_tags rows" {
 }
 
 test "cmd_project_ls tag filter returns only tagged projects" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'backend-work')").unwrap()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0002', 'frontend-work')").unwrap()
@@ -522,7 +523,7 @@ test "cmd_project_ls tag filter returns only tagged projects" {
 }
 
 test "cmd_project_ls shows project tags" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'backend-work')").unwrap()
         db.exec("INSERT INTO project_tags (project_id, tag) VALUES ('PROJ0001', 'team:backend')").unwrap()
@@ -536,7 +537,7 @@ test "cmd_project_ls shows project tags" {
 }
 
 test "cmd_project_rm cascades project_tags" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO project_tags (project_id, tag) VALUES ('PROJ0001', 'urgent')").unwrap()
@@ -550,7 +551,7 @@ test "cmd_project_rm cascades project_tags" {
 }
 
 test "cmd_project_show renders Tags line" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO project_tags (project_id, tag) VALUES ('PROJ0001', 'team:backend')").unwrap()
@@ -567,7 +568,7 @@ test "cmd_project_show renders Tags line" {
 }
 
 test "cmd_add assigns project" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         let mut output: List[Str] = []
@@ -581,7 +582,7 @@ test "cmd_add assigns project" {
 }
 
 test "cmd_edit reassigns project" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('TASK0001', 'T', 'open', 2)").unwrap()
@@ -595,7 +596,7 @@ test "cmd_edit reassigns project" {
 }
 
 test "cmd_edit clears project" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'T', 'open', 2, 'PROJ0001')").unwrap()
@@ -609,7 +610,7 @@ test "cmd_edit clears project" {
 }
 
 test "cmd_project_rm unlinks member tasks" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Member', 'open', 2, 'PROJ0001')").unwrap()
@@ -627,7 +628,7 @@ test "cmd_project_rm unlinks member tasks" {
 }
 
 test "cmd_ls project filter returns only members" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Member', 'open', 2, 'PROJ0001')").unwrap()
@@ -643,7 +644,7 @@ test "cmd_ls project filter returns only members" {
 }
 
 test "cmd_ready project filter returns only members" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Member', 'open', 2, 'PROJ0001')").unwrap()
@@ -659,7 +660,7 @@ test "cmd_ready project filter returns only members" {
 }
 
 test "project and repo tag are orthogonal" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Both', 'open', 2, 'PROJ0001')").unwrap()
@@ -682,7 +683,7 @@ test "project and repo tag are orthogonal" {
 }
 
 test "cmd_ready shows project name when unfiltered" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'webapp')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Member', 'open', 2, 'PROJ0001')").unwrap()
@@ -697,7 +698,7 @@ test "cmd_ready shows project name when unfiltered" {
 }
 
 test "cmd_ready suppresses project name when filtered" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'webapp')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Member', 'open', 2, 'PROJ0001')").unwrap()
@@ -712,7 +713,7 @@ test "cmd_ready suppresses project name when filtered" {
 }
 
 test "cmd_graph shows project name when unfiltered" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'webapp')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Member', 'open', 2, 'PROJ0001')").unwrap()
@@ -726,7 +727,7 @@ test "cmd_graph shows project name when unfiltered" {
 }
 
 test "cmd_graph suppresses project name when filtered" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'webapp')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('TASK0001', 'Member', 'open', 2, 'PROJ0001')").unwrap()
@@ -740,7 +741,7 @@ test "cmd_graph suppresses project name when filtered" {
 }
 
 test "project assignment does not affect ready/blocked DAG" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('PROJ0001', 'launch')").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority, project_id) VALUES ('BLOCKER1', 'Blocker', 'open', 1, 'PROJ0001')").unwrap()
@@ -773,7 +774,7 @@ test "escape_like_pattern doubles the escape char first" {
 }
 
 test "try_resolve_id returns Ok on exact match" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Ok("abc123")
@@ -782,7 +783,7 @@ test "try_resolve_id returns Ok on exact match" {
 }
 
 test "try_resolve_id returns Ok on unique prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('xyz789', 'Two', 'open', 2)").unwrap()
@@ -792,7 +793,7 @@ test "try_resolve_id returns Ok on unique prefix" {
 }
 
 test "try_resolve_id returns Err on no match" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Err("No task matches prefix: zzz")
@@ -801,7 +802,7 @@ test "try_resolve_id returns Err on no match" {
 }
 
 test "try_resolve_id returns Err on ambiguous prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc456', 'Two', 'open', 2)").unwrap()
@@ -811,7 +812,7 @@ test "try_resolve_id returns Err on ambiguous prefix" {
 }
 
 test "try_resolve_id lowercases the prefix before matching" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Ok("abc123")
@@ -820,7 +821,7 @@ test "try_resolve_id lowercases the prefix before matching" {
 }
 
 test "try_resolve_id does not treat percent as a wildcard" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('xyz789', 'Two', 'open', 2)").unwrap()
@@ -830,7 +831,7 @@ test "try_resolve_id does not treat percent as a wildcard" {
 }
 
 test "try_resolve_id does not treat underscore as a single-char wildcard" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Err("No task matches prefix: a_c")
@@ -839,7 +840,7 @@ test "try_resolve_id does not treat underscore as a single-char wildcard" {
 }
 
 test "try_resolve_project_id resolves by exact name" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'webapp')").unwrap()
         let expected: Result[Str, Str] = Ok("p1aaaa")
@@ -848,7 +849,7 @@ test "try_resolve_project_id resolves by exact name" {
 }
 
 test "try_resolve_project_id resolves by id prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'webapp')").unwrap()
         let expected: Result[Str, Str] = Ok("p1aaaa")
@@ -857,7 +858,7 @@ test "try_resolve_project_id resolves by id prefix" {
 }
 
 test "try_resolve_project_id returns Err on ambiguous id prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'webapp')").unwrap()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1bbbb', 'api')").unwrap()
@@ -867,7 +868,7 @@ test "try_resolve_project_id returns Err on ambiguous id prefix" {
 }
 
 test "try_resolve_project_id resolves a name containing an underscore" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p2xxxx', 'my_app')").unwrap()
         let expected: Result[Str, Str] = Ok("p2xxxx")
@@ -876,7 +877,7 @@ test "try_resolve_project_id resolves a name containing an underscore" {
 }
 
 test "is_task_id_taken is true for an existing id and false otherwise" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, priority) VALUES ('abc123', 'existing', 2)").unwrap()
         assert(is_task_id_taken("abc123"))
@@ -885,7 +886,7 @@ test "is_task_id_taken is true for an existing id and false otherwise" {
 }
 
 test "generate_unique_task_id returns a valid, unused id" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         let id = generate_unique_task_id()
         assert(is_valid_id(id))
@@ -894,7 +895,7 @@ test "generate_unique_task_id returns a valid, unused id" {
 }
 
 test "try_resolve_id accepts the br- prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Ok("abc123")
@@ -904,7 +905,7 @@ test "try_resolve_id accepts the br- prefix" {
 }
 
 test "try_resolve_id accepts an uppercase BR- prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Ok("abc123")
@@ -913,7 +914,7 @@ test "try_resolve_id accepts an uppercase BR- prefix" {
 }
 
 test "try_resolve_id still accepts a bare prefix" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Ok("abc123")
@@ -922,7 +923,7 @@ test "try_resolve_id still accepts a bare prefix" {
 }
 
 test "try_resolve_id keeps a bare prefix that starts with br" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('brd261', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Ok("brd261")
@@ -932,7 +933,7 @@ test "try_resolve_id keeps a bare prefix that starts with br" {
 }
 
 test "try_resolve_id treats br- alone as no match" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         let expected: Result[Str, Str] = Err("No task matches prefix: br-")
@@ -941,7 +942,7 @@ test "try_resolve_id treats br- alone as no match" {
 }
 
 test "try_resolve_id shows the original text in a no-match error" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         let expected: Result[Str, Str] = Err("No task matches prefix: br-zzz")
         assert_eq(try_resolve_id("br-zzz"), expected)
@@ -949,7 +950,7 @@ test "try_resolve_id shows the original text in a no-match error" {
 }
 
 test "try_resolve_id shows the original text in an ambiguity error" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc123', 'One', 'open', 2)").unwrap()
         db.exec("INSERT INTO tasks (id, title, status, priority) VALUES ('abc456', 'Two', 'open', 2)").unwrap()
@@ -959,7 +960,7 @@ test "try_resolve_id shows the original text in an ambiguity error" {
 }
 
 test "try_resolve_project_id accepts the br- prefix in either case" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'webapp')").unwrap()
         let expected: Result[Str, Str] = Ok("p1aaaa")
@@ -970,7 +971,7 @@ test "try_resolve_project_id accepts the br- prefix in either case" {
 }
 
 test "try_resolve_project_id keeps a bare prefix that starts with br" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('brd261', 'webapp')").unwrap()
         let expected: Result[Str, Str] = Ok("brd261")
@@ -979,7 +980,7 @@ test "try_resolve_project_id keeps a bare prefix that starts with br" {
 }
 
 test "try_resolve_project_id does not match every project on br- alone" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'webapp')").unwrap()
         db.exec("INSERT INTO projects (id, name) VALUES ('p2bbbb', 'api')").unwrap()
@@ -989,7 +990,7 @@ test "try_resolve_project_id does not match every project on br- alone" {
 }
 
 test "try_resolve_project_id resolves a project named br-foo by name" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'br-foo')").unwrap()
         db.exec("INSERT INTO projects (id, name) VALUES ('p2bbbb', 'other')").unwrap()
@@ -999,7 +1000,7 @@ test "try_resolve_project_id resolves a project named br-foo by name" {
 }
 
 test "try_resolve_project_id still resolves a br- project name when br- alone is stripped empty" {
-    with db.connect(":memory:").unwrap() {
+    with sqlite.connect(":memory:").unwrap() {
         setup_test_db()
         db.exec("INSERT INTO projects (id, name) VALUES ('p1aaaa', 'br-')").unwrap()
         db.exec("INSERT INTO projects (id, name) VALUES ('p2bbbb', 'other')").unwrap()

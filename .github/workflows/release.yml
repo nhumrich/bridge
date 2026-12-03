@@ -12,7 +12,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/blinklang/blink:0.60.0
+      image: ghcr.io/blinklang/blink:0.62.0
     steps:
       - uses: actions/checkout@v7
 
