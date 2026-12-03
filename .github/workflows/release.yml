@@ -16,6 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # check/build do not fetch locked git deps on a cold cache (br-19yx63);
+      # only update does.
+      - name: Fetch dependencies
+        run: blink update
+
       - name: Build binaries
         run: |
           mkdir -p dist
